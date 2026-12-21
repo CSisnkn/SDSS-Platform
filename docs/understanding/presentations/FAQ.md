@@ -1,5 +1,58 @@
 # 발표 예상 질문 10개와 답변
 
+## 2026-11-25 레거시 React 공통 결과 검토 FAQ
+
+**Q. 검토 완료를 누르면 BLOCKED 결과가 승인되나요?**
+아닙니다. 사람 검토 `ACCEPTED`와 evidence `BLOCKED`는 독립입니다. 실제 Edge 격리 원장에서도 두 review event 뒤 KLHK evidence는 `BLOCKED`로 유지됐습니다.
+
+**Q. 기존 GeoAI API 8002를 Platform2 8014로 바꿨나요?**
+아닙니다. `/api/common-results`만 8014 `/api/results`로 전달하고 기존 `/api`·`/v1` 등은 계속 8002를 사용합니다.
+
+**Q. 브라우저가 다른 origin의 8014를 직접 호출하나요?**
+아닙니다. 브라우저는 5174의 same-origin `/api/common-results`를 호출하고 Vite 개발 proxy가 local 8014로 rewrite합니다.
+
+**Q. 실제 검토 이력이 저장됐나요?**
+예. 격리 SQLite에서 수정 요청과 검토 완료 두 event를 저장하고 새로고침 뒤 다시 읽었습니다. 운영기관 공식 승인 DB를 검증한 것은 아닙니다.
+
+**Q. 10건 조회는 10개 분석을 새로 실행했다는 뜻인가요?**
+아닙니다. 결과 원장에 이미 등록된 결과·source를 조회한 것입니다. 이 화면은 수집·학습·배포를 실행하지 않습니다.
+
+**Q. build 134 modules이면 운영 배포가 끝났나요?**
+아닙니다. production bundle 생성 성공입니다. 운영 reverse proxy·인증·TLS·가용성은 별도 검증 대상입니다.
+
+**Q. 라우팅 시험 12 PASS는 과학 정확도 시험인가요?**
+아닙니다. `#/reports/results` 왕복과 기존 보고서·RDTR 경로 보존 같은 프론트 계약시험입니다.
+
+**Q. 전체 라이브 클릭도 완료됐나요?**
+예. 5174 대시보드에서 Reports & RDTR, 기존 세 탭, 새 공통 결과, 10건, One Map 필터·증거 선택, 390px 반응형과 새로고침까지 확인했고 JavaScript 오류는 0이었습니다. 다만 운영 배포나 과학 정확도 검증은 아닙니다.
+
+**Q. 기존 화면 회귀도 확인했나요?**
+예. 기존 frontend Node 회귀 352건과 TypeScript noEmit이 통과했고 Vite build는 134 modules로 완료됐습니다. 이는 UI 코드 회귀·build 증거이며 과학 성능 증거는 아닙니다.
+
+**Q. 검토자 이름이 기관 인증 사용자라는 뜻인가요?**
+아닙니다. 현재 이름은 로컬 입력값입니다. 로그인 identity·전자서명·기관 권한은 별도 연계가 필요합니다.
+
+**Q. WorldCover나 KLHK와 일치하면 독립 정확도인가요?**
+아닙니다. WorldCover 2021은 다른 연도의 정답이 아니며 기관 참조와의 weak agreement와 독립 현장 정확도를 분리합니다.
+
+상세 근거: [레거시 React 공통 결과 통합](../COMMON_RESULT_REACT_INTEGRATION.md)
+
+## Unit369 One Map·KLHK 핵심 FAQ
+
+**Q. SIGAP KLHK에서 연도별 Shapefile/GeoJSON을 무료로 바로 받을 수 있나요?**
+현 검증 기준으로는 확정할 수 없습니다. KLHK 후보 URL과 REST GeoJSON 커넥터는 구현했지만 endpoint가 `SOURCE_REQUEST_FAILED:URLError`로 차단됐습니다. ArcGIS의 일반 GeoJSON 기능과 해당 layer의 Data capability·익명 권한·원본 Shapefile export는 별개입니다.
+
+**Q. KLHK가 안 열리면 One Map 토지피복으로 대체하면 되나요?**
+안 됩니다. 스키마·연도·용도가 다르며 source registry와 `discover_year_safe()`가 fallback 없이 차단 상태를 반환합니다.
+
+**Q. One Map Banten RTRWP 2,410건은 현행 공식 용도지역 확정치인가요?**
+아닙니다. 실서비스 query가 반환한 feature count입니다. 고시 현행성·기준일·중복·통계 사용 승인은 별도 게이트입니다.
+
+**Q. KLHK 23개 클래스와 모델 결과가 일치하면 정확한 모델인가요?**
+아닙니다. 기관 참조와의 약한 일치도입니다. 실제 독립 정확도·OA·F1·mIoU는 별도 현장/전문가 라벨로 계산해야 합니다. WorldCover 2021을 다른 연도 정답으로 쓰지 않습니다.
+
+상세 근거: [369 해설](../369_OFFICIAL_ONEMAP_KLHK_CONNECTORS.md)
+
 | 필드 | 값 |
 |---|---|
 | updated_at | 2026-10-19 16:30:00 KST — LCLUC 연차별 실자료 지도 및 GeoServer WMS 1.3.0 / 불변 통계 연계 구현 및 검증 완료 반영 |

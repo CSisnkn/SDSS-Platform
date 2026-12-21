@@ -1,5 +1,43 @@
 # 그대로 읽는 1분·5분 발표와 10분 확장
 
+## 2026-11-25 — 레거시 React 공통 결과 검토
+
+### 1분 대본
+
+“기존 React 앱의 리포트 & RDTR 메뉴에 네 번째 공통 결과 검토 화면을 추가했습니다. 실제 5174 앱에서 기존 세 탭과 새 화면, 결과 10건, One Map 필터·증거 선택, 390픽셀 반응형과 새로고침을 확인했고 JavaScript 오류는 0이었습니다. 격리 SQLite에서는 등록·수정 요청·검토 완료 이력 두 건을 확인했지만 KLHK 증거는 BLOCKED로 유지됐고, 실제 원장 10건은 모두 검토대기입니다. 기존 8002 API는 그대로 두고 결과 경로만 8014로 연결했습니다.”
+
+### 5분 발표 순서
+
+1. 기존 상위 7개 메뉴와 리포트/RDTR의 보고서·공간계획·승인 이력을 보존했다.
+2. 네 번째 `공통 결과 검토`와 직접 URL `#/reports/results`를 추가했다.
+3. React는 same-origin `/api/common-results`를 호출하고 Vite가 이 경로만 Platform2 `8014 /api/results`로 rewrite한다.
+4. 기존 `/api`·`/v1`은 계속 GeoAI API 8002로 가므로 기존 기능을 교체하지 않았다.
+5. 목록·분야/검토상태 필터·증거 SHA·blocker·review history를 한 화면에서 확인한다.
+6. 검토 저장은 `expected_revision`을 써서 동시 덮어쓰기를 막고 충돌 시 최신 결과를 다시 읽는다.
+7. 실제 격리 SQLite와 Edge에서 등록 후 두 review event와 새로고침 재조회를 확인했다.
+8. `ACCEPTED`는 사람 검토 상태이며 evidence `BLOCKED`·기관 승인·과학 정확도·학습·배포와 별도다.
+9. 라우팅 12 PASS, 기존 frontend Node 회귀 352 PASS, TypeScript noEmit PASS와 134-module build를 확인했다.
+10. 전체 라이브 Edge도 기존 세 탭·새 화면·10건·One Map 필터·390px·새로고침과 JS 오류 0을 확인했지만 운영 배포·기관 승인은 아니다.
+
+상세 근거: [레거시 React 공통 결과 통합](../COMMON_RESULT_REACT_INTEGRATION.md)
+
+## Unit369 — One Map·KLHK 커넥터
+
+### 1분 대본
+
+“이번에는 경계, 공간계획, 연차 토지피복을 한 자료로 혼동하지 않도록 One Map과 KLHK 커넥터를 분리했습니다. One Map은 실서비스에서 Banten 경계 8건과 RTRWP 2,410건을 확인했습니다. KLHK는 2021~2024 후보와 안전한 수집 계약은 구현했지만 현 네트워크에서 endpoint가 안 열려 무료 Shapefile/GeoJSON 다운로드는 미확인입니다. 다른 지도로 대체하지 않고 차단 상태로 남겼습니다.”
+
+### 5분 발표 순서
+
+1. One Map 경계, RTRW 계획, KLHK 토지피복의 질문과 역할이 다르다.
+2. source registry가 세 role과 One Map→KLHK fallback 금지를 고정한다.
+3. HTTPS/host pin, 크기·page·feature 상한, SHA manifest, 명시적 `--execute`가 우발 수집을 차단한다.
+4. One Map 실 query는 `VERIFIED_REAL`, 계약시험은 `TESTED_SYNTHETIC`이다.
+5. KLHK는 코드 `IMPLEMENTED_UNVERIFIED`, 실 endpoint `BLOCKED`로 구분한다.
+6. KLHK를 받아도 기관 참조/약한 라벨이며 독립 OA/F1/mIoU는 별도 현장 라벨로 측정한다.
+
+상세 근거와 시연 명령은 [369 해설](../369_OFFICIAL_ONEMAP_KLHK_CONNECTORS.md)을 따른다.
+
 | 필드 | 값 |
 |---|---|
 | updated_at | 2026-10-19 16:30:00 KST — LCLUC 연차별 실자료 지도 및 GeoServer WMS 1.3.0 / 불변 통계 연계 구현 및 검증 완료 반영 |

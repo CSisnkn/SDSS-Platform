@@ -56,6 +56,8 @@ npm run dev -- --host 127.0.0.1
 
 브라우저: http://127.0.0.1:5173. API 주소는 frontend의 VITE_API_BASE로 설정합니다. 공유 환경은 GEOAI_API_TOKEN을 설정하고 권한별 운영 인증을 추가해야 합니다. 기본 실행은 루프백 한정입니다.
 
+**리포트 & RDTR → 공통 결과 검토**는 SDSS-Platform2 결과 원장과 연결됩니다. [두 API를 사용하는 React 실행 및 검증](docs/implementation/common_result_react_integration.md)
+
 ```powershell
 .\scripts\test.ps1
 python scripts/diagnose_stac.py --help

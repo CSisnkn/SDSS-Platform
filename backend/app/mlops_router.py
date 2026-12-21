@@ -17,7 +17,7 @@ from .ml.province_month_coverage_audit import build_province_month_audit
 from .ml.recovery_rate_engine import compute_recovery_metrics
 from .store import Store, now
 
-SUMMARY_SCHEMA_VERSION = "2.1"
+SUMMARY_SCHEMA_VERSION = "2.2"
 MODEL_EVIDENCE_RELATIVE_PATH = Path("docs/lcluc/v3/06_model_experiments_manifest.json")
 
 
@@ -68,6 +68,76 @@ def _load_model_evidence(data_root: Path) -> tuple[Dict[str, Any], Optional[str]
     return value, None
 
 
+def _load_collection_automation_evidence(data_root: Path) -> tuple[Dict[str, Any], Optional[str]]:
+    """Load the newest bounded full-tile batch evaluation, if one is present."""
+    roots = (data_root / "evidence" / "integration", data_root.parent / "evidence" / "integration")
+    candidates: list[Path] = []
+    for root in roots:
+        if root.is_dir():
+            candidates.extend(root.glob("unit*-full-tile-batch-run-*/batch-evaluation.json"))
+    if not candidates:
+        return {}, "FULL_TILE_COLLECTION_AUTOMATION_EVIDENCE_UNAVAILABLE"
+    path = sorted(candidates, key=lambda item: item.as_posix())[-1]
+    try:
+        payload = path.read_bytes()
+        if len(payload) > 2 * 1024 * 1024:
+            return {}, "FULL_TILE_COLLECTION_AUTOMATION_EVIDENCE_INVALID"
+        value = json.loads(payload.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return {}, "FULL_TILE_COLLECTION_AUTOMATION_EVIDENCE_INVALID"
+    if not isinstance(value, dict) or value.get("schema_version") != "province-year-scl-full-tile-batch-evaluation/1.0":
+        return {}, "FULL_TILE_COLLECTION_AUTOMATION_EVIDENCE_INVALID"
+    batch = value.get("batch")
+    mosaic = value.get("mosaic")
+    next_scale = value.get("next_scale_decision")
+    gates = value.get("gates")
+    if not all(isinstance(item, dict) for item in (batch, mosaic, next_scale, gates)):
+        return {}, "FULL_TILE_COLLECTION_AUTOMATION_EVIDENCE_INVALID"
+    verified = (
+        value.get("status") == "BATCH_QA_AND_FINAL_MOSAIC_VERIFIED_MORE_GAPS_REMAIN"
+        and batch.get("completed_tiles") == 6
+        and mosaic.get("cell_count") == 36
+        and mosaic.get("raster_count") == 72
+        and isinstance(mosaic.get("final_manifest_sha256"), str)
+        and gates.get("training") == "BLOCKED_REQUIRES_HUMAN_APPROVAL"
+        and gates.get("promotion") == "BLOCKED_REQUIRES_HUMAN_APPROVAL"
+        and gates.get("deployment") == "BLOCKED_REQUIRES_HUMAN_APPROVAL"
+    )
+    if not verified:
+        return {}, "FULL_TILE_COLLECTION_AUTOMATION_EVIDENCE_NOT_VERIFIED"
+    return {
+        "schema_version": "collection-automation-status/1.0",
+        "status": value["status"],
+        "evidence_status": "VERIFIED_REAL",
+        "source_path": path.relative_to(data_root.parent).as_posix() if path.is_relative_to(data_root.parent) else path.name,
+        "source_sha256": hashlib.sha256(payload).hexdigest(),
+        "completed_tiles": batch["completed_tiles"],
+        "distinct_provinces": batch.get("distinct_provinces"),
+        "range_body_bytes": batch.get("total_range_body_bytes"),
+        "ledger_charge_bytes": batch.get("total_ledger_charge_bytes"),
+        "observed_before": mosaic.get("observed_before"),
+        "observed_after": mosaic.get("observed_after"),
+        "observed_gain_pixels": mosaic.get("observed_gain_pixels"),
+        "observed_pct": next_scale.get("final_observed_pct"),
+        "gap_after": mosaic.get("gap_after"),
+        "source_asset_count": (mosaic.get("independent_validation") or {}).get("source_asset_count"),
+        "final_manifest_sha256": mosaic.get("final_manifest_sha256"),
+        "next_recommended_max_full_tiles": next_scale.get("recommended_max_full_tiles"),
+        "advisory_target_pct": next_scale.get("advisory_target_pct"),
+        "official_acceptance_target": next_scale.get("official_acceptance_target") is True,
+        "automation": {
+            "monitoring": "ON_DEMAND_IMPLEMENTED_NOT_SCHEDULED",
+            "planning": "VERIFIED_REAL",
+            "collection": "VERIFIED_REAL",
+            "scl_qa": "VERIFIED_REAL",
+            "mosaic_update": "VERIFIED_REAL",
+            "retraining": "HUMAN_APPROVAL_REQUIRED",
+            "promotion": "HUMAN_APPROVAL_REQUIRED",
+            "deployment": "HUMAN_APPROVAL_REQUIRED",
+        },
+    }, None
+
+
 def _blocked_pipeline_steps() -> List[Dict[str, Any]]:
     names = (
         (1, "collection", "수집", "🛰️"),
@@ -101,6 +171,7 @@ def _build_retraining_readiness(
     scientific_accuracy_validated: bool,
     promotion_authorized: bool,
     deployment_executed: bool,
+    collection_automation_verified: bool = False,
 ) -> Dict[str, Any]:
     """Describe the evidence chain required before retraining or promotion.
 
@@ -127,8 +198,8 @@ def _build_retraining_readiness(
         {
             "id": "collection_execution",
             "name": "Sentinel-2 누락 관측 수집",
-            "status": "blocked",
-            "reason_code": "NO_EXECUTED_PROVINCE_GAP_COLLECTION",
+            "status": "complete" if collection_automation_verified else "blocked",
+            "reason_code": None if collection_automation_verified else "NO_EXECUTED_PROVINCE_GAP_COLLECTION",
             "required_evidence": [
                 "collection_plan_sha256",
                 "sentinel2_asset_sha256",
@@ -261,6 +332,10 @@ def _build_fail_closed_summary(store: Store) -> Dict[str, Any]:
     if manifest_error:
         reason_codes.append(manifest_error)
 
+    collection_automation, collection_automation_error = _load_collection_automation_evidence(store.root)
+    if collection_automation_error:
+        reason_codes.append(collection_automation_error)
+
     training_executed = manifest.get("training_executed") is True
     predictions_verified = manifest.get("prediction_artifacts_verified") is True
     scientific_accuracy_validated = manifest.get("scientific_accuracy_validated") is True
@@ -372,6 +447,7 @@ def _build_fail_closed_summary(store: Store) -> Dict[str, Any]:
         scientific_accuracy_validated=scientific_accuracy_validated,
         promotion_authorized=promotion_authorized,
         deployment_executed=deployment_executed,
+        collection_automation_verified=collection_automation.get("evidence_status") == "VERIFIED_REAL",
     )
     deduplicated_reasons = list(dict.fromkeys(reason_codes))
     unavailable_metric = {"value": None, "label": "미측정", "status": "blocked"}
@@ -395,6 +471,12 @@ def _build_fail_closed_summary(store: Store) -> Dict[str, Any]:
         "coverage_provinces": provinces,
         "recovery_summary": recovery_summary,
         "retraining_readiness": retraining_readiness,
+        "collection_automation": collection_automation or {
+            "schema_version": "collection-automation-status/1.0",
+            "status": "blocked",
+            "evidence_status": "BLOCKED",
+            "reason_code": collection_automation_error,
+        },
         "model_evidence": model_evidence,
         "actions": {
             "retrain_allowed": False,

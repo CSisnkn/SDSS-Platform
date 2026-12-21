@@ -143,6 +143,26 @@ function stringOrFallback(value: unknown, fallback: string): string {
 
 const PIPELINE_BLOCKED_LABEL = '실행 근거 없음';
 
+export function mlopsEvidenceGates(value: unknown) {
+  // 현재 summary의 명시적 근거만 읽는다. 구형 허용 플래그가 권위 actions의 차단을 덮지 못한다.
+  const data = value && typeof value === 'object' ? value as Record<string, any> : {};
+  const evidence = data.model_evidence || {};
+  const training = evidence.training_executed === true;
+  const predictions = evidence.predictions_verified === true;
+  const independent = training && predictions && evidence.metrics_verified === true
+    && data.retraining_readiness?.accuracy?.status === 'verified';
+  const humanApproval = data.approval_evidence?.human_approval_verified === true;
+  const stages = data.retraining_readiness?.stages;
+  const dataset = Array.isArray(stages) ? stages.find((stage: any) => stage?.id === 'dataset_freeze') : undefined;
+  return {
+    training, independent, humanApproval,
+    deployment: independent && evidence.deployment_executed === true && humanApproval && evidence.promotion_authorized === true,
+    datasetStatus: dataset?.status === 'complete' ? '동결 근거 확인' : 'BLOCKED · 불변 dataset/split pin 미확인',
+    retrainAllowed: data.actions?.retrain_allowed === true && training && predictions,
+    approvalAllowed: data.actions?.approval_allowed === true && independent,
+  };
+}
+
 interface ExperimentMetrics {
   accuracy: [number, number, number];
   precision: [number, number, number];
@@ -211,6 +231,21 @@ interface RetrainingStage {
   reasonCode: string;
 }
 
+interface CollectionAutomationStatus {
+  status: string;
+  evidenceStatus: string;
+  completedTiles: number | null;
+  distinctProvinces: number | null;
+  observedAfter: number | null;
+  observedGain: number | null;
+  observedPct: number | null;
+  gapAfter: number | null;
+  nextMaxTiles: number | null;
+  monitoring: string;
+  training: string;
+  deployment: string;
+}
+
 export default function ModelMlopsWorkspace({ onNavigate, activeStep }: ModelMlopsWorkspaceProps) {
   const [period, setPeriod] = useState('최근 7일');
   const [selectedExperimentModel, setSelectedExperimentModel] = useState('lcluc');
@@ -240,6 +275,8 @@ export default function ModelMlopsWorkspace({ onNavigate, activeStep }: ModelMlo
   const [retrainingStages, setRetrainingStages] = useState<RetrainingStage[]>([]);
   const [confidenceStatus, setConfidenceStatus] = useState('미측정');
   const [accuracyStatus, setAccuracyStatus] = useState('미측정');
+  const [collectionAutomation, setCollectionAutomation] = useState<CollectionAutomationStatus | null>(null);
+  const [evidenceGates, setEvidenceGates] = useState(() => mlopsEvidenceGates(null));
 
   useEffect(() => {
     let active = true;
@@ -251,26 +288,49 @@ export default function ModelMlopsWorkspace({ onNavigate, activeStep }: ModelMlo
         if (!active || !data) return;
         setSummaryStatus(stringOrFallback(data.status, 'BLOCKED_INVALID_SUMMARY'));
         setReasonCodes(Array.isArray(data.reason_codes) ? data.reason_codes.filter((v: unknown) => typeof v === 'string') : []);
-        setTrainingAllowed(data.actions?.retrain_allowed === true || data.training?.action_allowed === true);
-        setApprovalAllowed(data.actions?.approval_allowed === true || data.approval?.action_allowed === true);
+        const gates = mlopsEvidenceGates(data);
+        setEvidenceGates(gates);
+        setTrainingAllowed(gates.retrainAllowed);
+        setApprovalAllowed(gates.approvalAllowed);
+        const automation = data.collection_automation;
+        if (automation && typeof automation === 'object') {
+          setCollectionAutomation({
+            status: stringOrFallback(automation.status, 'BLOCKED_EVIDENCE_UNAVAILABLE'),
+            evidenceStatus: stringOrFallback(automation.evidence_status, 'BLOCKED'),
+            completedTiles: numericOrNull(automation.completed_tiles),
+            distinctProvinces: numericOrNull(automation.distinct_provinces),
+            observedAfter: numericOrNull(automation.observed_after),
+            observedGain: numericOrNull(automation.observed_gain_pixels),
+            observedPct: numericOrNull(automation.observed_pct),
+            gapAfter: numericOrNull(automation.gap_after),
+            nextMaxTiles: numericOrNull(automation.next_recommended_max_full_tiles),
+            monitoring: stringOrFallback(automation.automation?.monitoring, 'NOT_SCHEDULED'),
+            training: stringOrFallback(automation.automation?.retraining, 'HUMAN_APPROVAL_REQUIRED'),
+            deployment: stringOrFallback(automation.automation?.deployment, 'HUMAN_APPROVAL_REQUIRED'),
+          });
+        } else {
+          setCollectionAutomation(null);
+        }
         const readiness = data.retraining_readiness;
         if (Array.isArray(readiness?.stages)) {
           setRetrainingStages(readiness.stages.map((stage: any) => ({
             id: stringOrFallback(stage?.id, 'unknown-stage'),
             name: stringOrFallback(stage?.name, '단계 미확인'),
             status: stringOrFallback(stage?.status, 'blocked'),
-            reasonCode: stringOrFallback(stage?.reason_code, 'EVIDENCE_REQUIRED'),
+            reasonCode: stage?.status === 'complete' && stage?.reason_code == null
+              ? 'VERIFIED_EVIDENCE'
+              : stringOrFallback(stage?.reason_code, 'EVIDENCE_REQUIRED'),
           })));
         } else {
           setRetrainingStages([]);
         }
         setConfidenceStatus(
-          readiness?.confidence?.value == null
+          readiness?.confidence?.status !== 'verified' || numericOrNull(readiness?.confidence?.value) === null
             ? `미측정 · ${stringOrFallback(readiness?.confidence?.reason_code, 'NO_VERIFIED_CONFIDENCE_CALIBRATION')}`
             : String(readiness.confidence.value),
         );
         setAccuracyStatus(
-          readiness?.accuracy?.overall_accuracy == null
+          !gates.independent || numericOrNull(readiness?.accuracy?.overall_accuracy) === null
             ? `미측정 · ${stringOrFallback(readiness?.accuracy?.reason_code, 'NO_INDEPENDENT_GROUND_TRUTH_EVALUATION')}`
             : String(readiness.accuracy.overall_accuracy),
         );
@@ -280,8 +340,8 @@ export default function ModelMlopsWorkspace({ onNavigate, activeStep }: ModelMlo
             inQueue: numericOrNull(data.kpis.training_in_queue?.value),
             deployments30d: numericOrNull(data.kpis.deployments_30d?.value),
             retrainNeeded: numericOrNull(data.kpis.retraining_needed?.value),
-            avgF1: numericOrNull(data.kpis.mean_f1_score?.value),
-            avgMiou: numericOrNull(data.kpis.mean_miou?.value),
+            avgF1: gates.independent ? numericOrNull(data.kpis.mean_f1_score?.value) : null,
+            avgMiou: gates.independent ? numericOrNull(data.kpis.mean_miou?.value) : null,
           });
         }
         const provinces = data.coverage_audit?.provinces;
@@ -324,6 +384,8 @@ export default function ModelMlopsWorkspace({ onNavigate, activeStep }: ModelMlo
         setRetrainingStages([]);
         setConfidenceStatus('미측정 · SUMMARY_UNAVAILABLE');
         setAccuracyStatus('미측정 · SUMMARY_UNAVAILABLE');
+        setCollectionAutomation(null);
+        setEvidenceGates(mlopsEvidenceGates(null));
         setLiveKpis({ modelsProd: null, inQueue: null, deployments30d: null, retrainNeeded: null, avgF1: null, avgMiou: null });
       }
     }
@@ -406,6 +468,8 @@ export default function ModelMlopsWorkspace({ onNavigate, activeStep }: ModelMlo
   }
 
   const experimentData = EXPERIMENT_RUNS[selectedExperimentModel] || EXPERIMENT_RUNS['lcluc'];
+  const collectionIngestionVerified = collectionAutomation?.evidenceStatus === 'VERIFIED_REAL'
+    && (collectionAutomation.completedTiles ?? 0) > 0;
 
   function triggerToast(msg: string) {
     setToastMessage(msg);
@@ -449,7 +513,7 @@ export default function ModelMlopsWorkspace({ onNavigate, activeStep }: ModelMlo
           <h1>모델 & MLOps</h1>
           <p>AI 모델의 등록, 학습, 검증, 배포, 모니터링, 재학습을 통합 관리합니다.</p>
           <p role="status" style={{ marginTop: '8px', color: '#b45309', fontWeight: 700 }}>
-            {summaryStatus} · 실제 학습·측정 예측·사람 승인·운영 배포 근거 없음
+            {summaryStatus} · 관측 수집·학습·독립 정확도·사람 승인·배포는 각각의 근거로 판정합니다.
             {reasonCodes.length > 0 ? ` · ${reasonCodes.join(', ')}` : ''}
           </p>
         </div>
@@ -641,11 +705,13 @@ export default function ModelMlopsWorkspace({ onNavigate, activeStep }: ModelMlo
 
                 <div className="mlops-pipeline-flow">
                   {/* Step 1 */}
-                  <div className="mlops-pipeline-step pending">
+                  <div className={`mlops-pipeline-step ${collectionIngestionVerified ? 'completed' : 'pending'}`}>
                     <div className="mlops-pipeline-icon">🗄️</div>
                     <span className="mlops-pipeline-name">데이터 수집</span>
                     <span className="mlops-pipeline-sub">Data Ingestion</span>
-                    <span className="mlops-pipeline-badge gray">{PIPELINE_BLOCKED_LABEL}</span>
+                    <span className={`mlops-pipeline-badge ${collectionIngestionVerified ? 'green' : 'gray'}`}>
+                      {collectionIngestionVerified ? '6타일 검증 완료' : PIPELINE_BLOCKED_LABEL}
+                    </span>
                   </div>
                   <span className="mlops-pipeline-arrow">→</span>
 
@@ -725,6 +791,26 @@ export default function ModelMlopsWorkspace({ onNavigate, activeStep }: ModelMlo
                   style={{ marginTop: '12px', padding: '12px', borderRadius: '10px', background: '#fff7ed', color: '#7c2d12' }}
                 >
                   <strong>주 전체 보완·재학습 증거 게이트</strong>
+                  <div data-testid="mlops-evidence-role-boundaries" style={{ marginTop: '10px', lineHeight: 1.8 }}>
+                    <div>Sentinel 공간피복: SCL 관측·품질 inventory이며 6밴드 학습 영상 확보나 토지피복 정답을 뜻하지 않습니다.</div>
+                    <div>KLHK 연차 참조: BLOCKED · 이 화면의 summary에 검증된 KLHK manifest가 연결되지 않았습니다. One Map·Esri·WorldCover로 대체하지 않습니다.</div>
+                    <div>Dataset candidate: 후보 생성과 학습 적격 동결은 별도입니다. {evidenceGates.datasetStatus}</div>
+                    <div>Training: {evidenceGates.training ? '실행 근거 확인 · 독립 정확도/배포와 별도' : 'BLOCKED · 실행 run/checkpoint 근거 미확인'}</div>
+                    <div>Weak agreement: 미측정 · 현재 summary에 출처·연차가 고정된 약한 참조 일치도 결과가 없습니다. 독립 accuracy로 환산하지 않습니다.</div>
+                    <div>Independent accuracy: {evidenceGates.independent ? '독립 검증 근거 확인' : 'BLOCKED · 독립 holdout과 측정 검증 근거 미확인'}</div>
+                    <div>Human approval: {evidenceGates.humanApproval ? '사람 승인 근거 확인' : 'HUMAN_APPROVAL_REQUIRED · 검증된 사람 승인 미확인'}</div>
+                    <div>Deployment: {evidenceGates.deployment ? '서버 배포·승인 근거 확인 · 현재 endpoint 건강 상태는 별도 검증 필요' : 'BLOCKED · 배포 receipt·승격·사람 승인 근거 미확인'}</div>
+                  </div>
+                  <div data-testid="collection-automation-status" style={{ marginTop: '8px', marginBottom: '10px', padding: '9px', border: '1px solid #fed7aa', borderRadius: '8px', background: '#ffffff' }}>
+                    <strong>Sentinel 수집 자동화: {collectionAutomation?.evidenceStatus || 'BLOCKED'}</strong>
+                    {collectionAutomation ? <>
+                      <div>완료 {collectionAutomation.completedTiles ?? '미확인'}타일 · {collectionAutomation.distinctProvinces ?? '미확인'}개 주 · 상태 {collectionAutomation.status}</div>
+                      <div>observed {collectionAutomation.observedAfter?.toLocaleString('ko-KR') ?? '미확인'}셀 ({collectionAutomation.observedPct?.toFixed(6) ?? '미확인'}%) · 증가 {collectionAutomation.observedGain?.toLocaleString('ko-KR') ?? '미확인'}셀 · 잔여 공백 {collectionAutomation.gapAfter?.toLocaleString('ko-KR') ?? '미확인'}셀</div>
+                      <div>다음 제한 batch 권고 최대 {collectionAutomation.nextMaxTiles ?? '미확인'}건 · 감시 {collectionAutomation.monitoring}</div>
+                      <div>재학습 {collectionAutomation.training} · 배포 {collectionAutomation.deployment}</div>
+                    </> : <div>검증된 full-tile batch 평가 근거를 불러오지 못했습니다.</div>}
+                    <small>ON_DEMAND는 계획·수집·QA·모자이크 자동 흐름이 구현됐다는 뜻이며, 상시 스케줄러가 켜졌다는 뜻은 아닙니다.</small>
+                  </div>
                   <div style={{ marginTop: '6px', lineHeight: 1.55 }}>
                     {retrainingStages.length > 0
                       ? retrainingStages.map((stage) => (

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import hashlib
+import json
 import shutil
 import sys
 import tempfile
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app import main
+from app.mlops_router import _load_collection_automation_evidence
 from app.store import Store
 
 
@@ -57,7 +59,7 @@ class TestMlopsRouter(unittest.TestCase):
         resp = self.client.get("/v1/mlops/summary")
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
-        self.assertEqual(data["schema_version"], "2.1")
+        self.assertEqual(data["schema_version"], "2.2")
         self.assertEqual(data["status"], "blocked")
         self.assertIn("BLOCKED_NOT_MEASURED", data["reason_codes"])
 
@@ -135,6 +137,26 @@ class TestMlopsRouter(unittest.TestCase):
             stage_by_id["independent_accuracy"]["reason_code"],
             "NO_INDEPENDENT_GROUND_TRUTH_EVALUATION",
         )
+
+    def test_verified_collection_automation_evidence_is_bounded_and_additive(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data_root = Path(temp) / "data"
+            target = Path(temp) / "evidence/integration/unit999-full-tile-batch-run-test/batch-evaluation.json"
+            target.parent.mkdir(parents=True)
+            target.write_text(json.dumps({
+                "schema_version": "province-year-scl-full-tile-batch-evaluation/1.0",
+                "status": "BATCH_QA_AND_FINAL_MOSAIC_VERIFIED_MORE_GAPS_REMAIN",
+                "batch": {"completed_tiles": 6, "distinct_provinces": 5, "total_range_body_bytes": 10, "total_ledger_charge_bytes": 11},
+                "mosaic": {"cell_count": 36, "raster_count": 72, "final_manifest_sha256": "a" * 64, "observed_before": 1, "observed_after": 2, "observed_gain_pixels": 1, "gap_after": 3, "independent_validation": {"source_asset_count": 7}},
+                "next_scale_decision": {"final_observed_pct": 4.5, "recommended_max_full_tiles": 6, "advisory_target_pct": 95.0, "official_acceptance_target": False},
+                "gates": {"training": "BLOCKED_REQUIRES_HUMAN_APPROVAL", "promotion": "BLOCKED_REQUIRES_HUMAN_APPROVAL", "deployment": "BLOCKED_REQUIRES_HUMAN_APPROVAL"},
+            }), encoding="utf-8")
+            result, error = _load_collection_automation_evidence(data_root)
+        self.assertIsNone(error)
+        self.assertEqual(result["evidence_status"], "VERIFIED_REAL")
+        self.assertEqual(result["completed_tiles"], 6)
+        self.assertEqual(result["automation"]["monitoring"], "ON_DEMAND_IMPLEMENTED_NOT_SCHEDULED")
+        self.assertEqual(result["automation"]["retraining"], "HUMAN_APPROVAL_REQUIRED")
 
     def test_mlops_summary_degrades_to_stable_blocked_contract(self):
         """Evidence reader errors remain explicit and never become optimistic defaults."""

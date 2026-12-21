@@ -12,6 +12,10 @@ __pycache__/
 frontend/node_modules/
 frontend/dist/
 *.sqlite3
+.runtime-logs/
+evidence/
+tests/
+
 
 # Large candidate package snapshots (50-66MB each); kept locally, SHA pinned in evidence records
 /evidence/integration/candidate-materialization-live-20261017/candidate.json

@@ -1,5 +1,45 @@
 # 이해자료 변경 이력
 
+## 2026-11-25 — 레거시 React 공통 결과 등록·검토·조회 통합
+
+- `COMMON_RESULT_REACT_INTEGRATION.md` 신규 작성
+- 기존 7개 상위 메뉴와 리포트/RDTR 3개 화면을 보존하고 네 번째 `공통 결과 검토`·`#/reports/results` 경로를 반영
+- 5174 same-origin `/api/common-results`만 Platform2 8014 `/api/results`로 rewrite하고 기존 GeoAI API 8002를 유지하는 구조 설명
+- 실제 proxy 결과·source 10건 조회와 격리 SQLite 기반 React·Vite·FastAPI·Edge 등록→수정 요청→검토 완료→새로고침을 `VERIFIED_REAL`로 기록
+- 검토 event 2건 저장 뒤에도 KLHK evidence `BLOCKED` 유지, review status와 evidence status 분리 명시
+- 라우팅 12 PASS, 기존 frontend Node 전체 회귀 352 PASS, TypeScript noEmit PASS, Vite build 134 modules를 운영 배포·과학 검증과 분리
+- 실제 전체 Edge에서 기존 3탭→새 공통 결과→10건→One Map 필터·증거 선택→390px·새로고침과 JavaScript 오류 0을 `VERIFIED_REAL`로 확인
+- 라이브 5174에서 기존 API 정상·실제 결과 10건·검토대기 10건 재확인
+- 기관 인증·운영 승인·독립 정확도·학습·배포를 이 UI Gate가 자동 허용하지 않으며 WorldCover 2021 타 연도 정답 사용을 금지
+
+## 2026-11-24 — Unit369 One Map·KLHK 공식 소스 커넥터 해설
+
+`369_OFFICIAL_ONEMAP_KLHK_CONNECTORS.md`를 추가하고 INDEX·발표 대본·FAQ를 갱신했다. One Map 실 metadata/query와 Banten 경계 8건·RTRWP 2,410건은 `VERIFIED_REAL`, 커넥터 계약 7 PASS·관련 26 PASS는 `TESTED_SYNTHETIC`, KLHK 코드는 `IMPLEMENTED_UNVERIFIED`, endpoint 미응답은 `BLOCKED`로 분리했다.
+
+One Map 토지피복을 KLHK fallback으로 사용하지 않고, WorldCover 2021을 다른 연도 정답으로 쓰지 않으며, KLHK 기관 참조 일치도를 독립 정확도로 설명하지 않는 발표 규칙을 고정했다. 무료 Shapefile/GeoJSON 다운로드·법적 현행성·통계 승인은 미확인으로 남겼다.
+
+## 2026-10-27 — Unit368 최종 MLOps Step 1 완료 표시 교정
+
+`collection_automation.evidence_status=VERIFIED_REAL`이고 `completed_tiles>0`일 때 Model & MLOps 학습 파이프라인 Step 1 수집을 completed/green `6타일 검증 완료`로 표시하고, complete stage의 null reason을 `VERIFIED_EVIDENCE`로 표시하는 최종 UI 상태를 368 해설과 INDEX에 반영했다. 실제 브라우저 `#/view/6`에서 두 문구와 Unit368 수치를 확인했다.
+
+frontend source test 1PASS와 최종 production build 131modules/17.53초 PASS를 기록했다. Step 1 완료는 검증된 수집 evidence의 서비스 표현 범위일 뿐 재학습·승격·배포 완료가 아니며, BIG 경계·과학 승인 차단도 유지한다.
+
+## 2026-10-27 — Unit368 Root 최종 회귀·실행 API/UI·브라우저 검증 반영
+
+최종 통합 backend 51PASS/2warnings/11subtests/13.06초, frontend 계약 1PASS, production build 131modules/28.76초 PASS를 `368_FULL_TILE_BATCH_AUTOMATION_AND_MLOPS.md`에 반영했다. API8002 summary schema2.2에서 collection VERIFIED_REAL·tiles6·observed4.641155%·collection stage complete·`retrain_allowed=false`, UI5174/proxy와 WMS8088 HTTP200을 확인한 범위를 구분했다.
+
+실제 브라우저 `#/view/6`에서 VERIFIED_REAL·6 tiles·5 provinces·52,147·4.641155%·+14,444·gap1,071,431·`ON_DEMAND_IMPLEMENTED_NOT_SCHEDULED`·`HUMAN_APPROVAL_REQUIRED` 표시를 확인해 API/UI를 더 이상 IMPLEMENTED_UNVERIFIED로 두지 않고 `VERIFIED_REAL_SERVICE_PRESENTATION`으로 교정했다. 이는 상태 투영과 화면 표시 범위이며 BIG 경계 승인·과학적 정확도·학습·승격·배포 근거가 아님을 유지했다.
+
+첫 npm build는 저장소 root에서 실행한 작업 디렉터리 오류였고 올바른 frontend 위치의 최종 build와 구분했다. 첫 mosaic 통합의 metadata contract mismatch 산출물도 최종 근거에서 제외하고, 계약을 맞춘 최종 mosaic·validator·통합 회귀 성공과 구분해 시험 증거와 FAQ에 기록했다. INDEX도 최종 상태로 교정했다.
+
+## 2026-10-27 — Unit368 5개 주 full-tile 제한 batch·MLOps 상태 연동 해설
+
+실제 planner·bounded orchestrator·evaluator·MLOps API/UI 코드와 plan/run evidence를 직접 읽고 `368_FULL_TILE_BATCH_AUTOMATION_AND_MLOPS.md`를 추가했다. 비 East Java 우선 5개 주 6건을 source pin과 별도 decision으로 고정하고, 384MiB 예약 상한·순차 실행·첫 실패/HTTP429 중지·execution lock 아래 실제 원격 SCL full tile 6건을 수집·QA한 흐름을 설명했다.
+
+실측 Range 5,608,684B, charge 5,609,086B, observed 37,703→52,147(+14,444), 52,147/1,123,578=4.641155%, gap 1,071,431, unique assets 133을 반영했다. 최종 manifest SHA `e3194e0e...f8de`, ledger remaining 1,698,396,281B/SHA `34b4cf81...21c8b`, 기존 pending2 보존·lock 없음·rate false도 기록했다. 수집·SCL QA·36셀/72 TIFF 독립 validator는 VERIFIED_REAL, 현재 확인된 집중·관련 회귀는 TESTED_SYNTHETIC으로 분리했다.
+
+MLOps summary 2.2의 `collection_automation` projection과 UI Sentinel 수집 자동화 카드를 설명했다. 이후 Root 최종 회귀·실행 API·실브라우저 확인이 완료돼 위 후속 이력처럼 `VERIFIED_REAL_SERVICE_PRESENTATION`으로 교정됐다. 자동화는 `ON_DEMAND_IMPLEMENTED_NOT_SCHEDULED`이며 상시 scheduler·무인 재시도·다음 batch 자동 승인으로 표현하지 않았다. 다음 권고 max6은 새 pin·preflight·사람 승인 필요, BIG 경계 승인·전체 completeness는 BLOCKED, training/promotion/deployment는 0/사람 승인형이다. INDEX를 갱신했으며 이해자료 외 파일은 수정하지 않았다.
+
 ## 2026-10-27 — Unit366–367 Sentinel-2 SCL full-tile 전략·batch 해설
 
 완료 구현 문서, Unit366 pilot·Unit367 item1/item2 보고서와 합산 evidence, `read_cog_full_tile`·collector·CLI·시험을 읽고 `367_FULL_TILE_STRATEGY_AND_BATCH.md`를 추가했다. East Java 2021/2023/2024 full SCL tile 3건의 clear 72.5252/99.5867/77.0732%를 반영했고, 2021·2024 swath 밖 NoData가 전체 분모에 포함돼 기존 patch 80% 기준과 다른 지표임을 설명했다.

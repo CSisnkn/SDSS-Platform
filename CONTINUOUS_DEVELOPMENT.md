@@ -1,5 +1,26 @@
 # 전체 개발 지속·중간 보고 운영 원장
 
+## 2026-11-25 — 기존 React의 리포트 & RDTR에 공통 결과 검토 연결
+
+- `VERIFIED_REAL` 기존 React 5174의 리포트 & RDTR 네 번째 탭에 등록·필터·상세와 검토 이력을 연결했다. 기존 8002 API와 SDSS-Platform2 8014 결과 API로 프록시를 구분했다. Edge에서 기존 리포트 탭 세 곳과 실제 원장의 결과 10건, 필터, 상세 근거, 모바일 너비를 확인했다.
+- `VERIFIED_REAL` 격리 원장에서는 실제 React/API로 등록, 수정 요청, 검토 완료, 새로고침 후 조회까지 검증했다. 검토 이력 두 건이 저장됐고 증거 상태는 유지됐다. 실제 원장 10건은 검토 대기 상태다. [실행·API 계약과 검증](docs/implementation/common_result_react_integration.md)
+
+## 2026-11-24 18:11 KST — Unit 369 One Map 경계·RTRW / KLHK 연차 토지피복 커넥터
+
+1. **소스 분리**: BIG 주 경계, One Map RTRWP, KLHK 23개 클래스 연차 토지피복을 서로 다른 role의 source registry와 connector로 구현했다. One Map 공개 토지피복을 KLHK fallback으로 쓰지 않고 WorldCover 2021을 다른 연도 정답으로 쓰지 않는 invariant를 고정했다.
+2. **안전 스냅샷**: HTTPS/host pin, timeout·응답·page·feature 상한, 빈 출력 디렉터리, atomic write, metadata/page SHA-256 manifest, 명시적 `--execute`를 적용했다. KLHK는 연도·layer URL·23개 클래스 필드·AOI envelope 확인 후 REST GeoJSON page만 취득하는 계약이며 Shapefile export는 검증하지 않았다.
+3. **실서비스 결과**: BIG 경계 layer 12와 One Map RTRWP layer 14 metadata/GeoJSON을 확인했고 Banten 경계 8 feature, RTRWP count 2,410을 실증했다. 반면 KLHK 2021 SIGAP endpoint는 현 실행망에서 `SOURCE_REQUEST_FAILED:URLError` 로 `BLOCKED`; 익명·무료 Shapefile/GeoJSON 다운로드 가능성은 아직 확인하지 않았다.
+4. **검증·범위**: 신규 계약시험 7 PASS. 수집기·학습·승격·배포·UI 서버는 시작하지 않았고 원장·패치 집계는 변경하지 않았다. 법적 현행성, 통계 사용 승인, KLHK 연도별 23개 클래스 스키마·라이선스, 독립 정확도는 후속 Gate다.
+
+## 2026-10-27 18:41 KST — Unit 368 타 주 full-tile 6건 자동화·실행·MLOps 서비스 반영
+
+1. **병렬 개발·통합**: 후보선정, 안전한 6건 batch, SCL QA·단일 mosaic·다음규모 평가를 세 작업자가 분리 구현하고 Root가 source-pin→사용자 decision→preflight→수집→평가 계약을 통합했다. 이해 담당은 완료 코드·실행 근거로 문서·발표·FAQ를 갱신했다.
+2. **실제 6건 수집**: South Sulawesi 2025/2021, West Java 2023, Southeast Sulawesi 2023, Gorontalo 2023, Banten 2023을 순차 실행했다. 6/6 `OBSERVATION_ELIGIBLE`, 오류·HTTP429 0, Range 5,608,684B, charge 5,609,086B다. 최대6·타일당64MiB·총384MiB·첫 실패/429 중지 정책과 training/promotion/deployment 0을 유지했다.
+3. **QA·mosaic**: observed 37,703→52,147(+14,444), 3.355619%→4.641155%, gap 1,071,431, source 133 unique다. 36셀·72 TIFF의 pin/grid/EPSG:6933/domain/경계 밖0/gap 원인 validator가 통과했고 최종 manifest SHA는 `e3194e0e...f8de`다. NoData를 cloud로 합치지 않았다.
+4. **장부·안전상태**: 원장 잔액 1,698,396,281B, SHA `34b4cf81...1c8b`, 과거 pending 2건 보존, collector 0, execution lock 없음, rate-limit false다. 첫 mosaic 시도의 metadata 필드 통합 오류는 원본·원장 무변경으로 차단됐고 부분 출력은 별도 보존한 뒤 계약 교정 후 정상 재생성했다.
+5. **MLOps 서비스**: summary 2.2가 `collection_automation`을 제공하며 실제 브라우저에서 VERIFIED_REAL, 6 tiles/5 provinces, 52,147·4.641155%, `ON_DEMAND_IMPLEMENTED_NOT_SCHEDULED`, 다음 최대6, 재학습·배포 HUMAN_APPROVAL_REQUIRED를 확인했다. 파이프라인 수집 단계는 `6타일 검증 완료`, 완료 근거는 `VERIFIED_EVIDENCE`로 표시한다. API8002/UI5174/proxy/WMS8088 HTTP200이다. 상시 scheduler는 아직 켜지지 않았다.
+6. **검증·다음**: 최종 통합 backend 51 PASS/2 warnings/11 subtests, frontend 계약 1 PASS, production build 131 modules PASS다. 권고95%는 공식 인수기준이 아니며 BIG 경계 승인, immutable dataset/split, 독립 라벨·정확도, 사람 승인 전 재학습·승격·배포는 계속 차단한다. 현재 실측 기반 다음 제한 batch 상한은 다시 6건이다.
+
 ## 2026-10-27 17:08 KST — Unit 366–367 SCL 전체 타일 pilot·2건 확대 batch
 
 1. **전략 실측**: 기존 2048×2048 창과 5490×5490 Sentinel-2 SCL 전체 MGRS 타일을 같은 검증 장면으로 비교했다. Unit366 East Java 2021 전체 타일 1건 성공 후 Unit367 East Java 2023·2024 두 건만 추가 허용해 순차 실행했다.
